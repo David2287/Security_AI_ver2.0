@@ -1,0 +1,39 @@
+# =============================================================================
+# CI/CD AI Security Scanner — Pinned Dependencies
+# =============================================================================
+# Install with:
+#   pip install torch==2.1.0 --index-url https://download.pytorch.org/whl/cu118
+#   pip install -r requirements.txt
+#
+# PyTorch is intentionally excluded here because the correct index URL depends
+# on the CUDA version of the target machine (cu118, cu121, or cpu).
+# See README.md § Installation for the exact pip install command.
+# =============================================================================
+
+# ── Core ML ──────────────────────────────────────────────────────────────────
+transformers==4.40.2          # AutoModelForCausalLM, AutoTokenizer, Trainer
+datasets==2.18.0              # HuggingFace datasets with streaming support
+peft==0.10.0                  # LoRA / QLoRA adapters (get_peft_model)
+bitsandbytes==0.43.1          # 4-bit NF4 quantization (BitsAndBytesConfig)
+accelerate==0.29.3            # device_map="auto", mixed-precision helpers
+trl==0.8.6                    # SFTTrainer (used by training/trainer.py)
+
+# ── RAG / embeddings ─────────────────────────────────────────────────────────
+sentence-transformers==2.7.0  # SentenceTransformer for KnowledgeRetriever
+faiss-cpu==1.8.0              # FAISS vector index (CPU build)
+# faiss-gpu==1.7.4            # Uncomment if GPU FAISS is available
+
+# ── Configuration ─────────────────────────────────────────────────────────────
+pydantic==2.7.1               # Settings validation (config/settings.py)
+pydantic-settings==2.2.1      # BaseSettings for env-var binding
+python-dotenv==1.0.1          # Load .env file in local development
+PyYAML==6.0.1                 # config/default_config.yaml parsing
+
+# ── Utilities ─────────────────────────────────────────────────────────────────
+psutil==5.9.8                 # RAM usage tracking in memory_utils.py
+numpy==1.26.4                 # Array ops; required by FAISS / sentence-transformers
+
+# ── Testing ───────────────────────────────────────────────────────────────────
+pytest==8.2.0
+pytest-cov==5.0.0
+pytest-timeout==2.3.1         # Per-test timeouts via @pytest.mark.timeout

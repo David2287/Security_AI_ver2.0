@@ -1,0 +1,217 @@
+name: CI — Security Analysis
+
+# ─── Triggers ─────────────────────────────────────────────────────────────────
+on:
+  pull_request:
+    branches: [main, develop, "release/**"]
+  push:
+    branches: [main]
+  workflow_dispatch:           # Allow manual runs from the Actions UI
+    inputs:
+      fail_on_error:
+        description: "Fail pipeline on model/parse errors (true = fail-close)"
+        required: false
+        default: "true"
+        type: choice
+        options: [true, false]
+
+# ─── Prevent redundant runs on the same branch ────────────────────────────────
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+# ─── Minimal token permissions ────────────────────────────────────────────────
+permissions:
+  contents: read
+  pull-requests: write          # Required to post inline PR comments
+
+jobs:
+  # ═══════════════════════════════════════════════════════════════════════════
+  # JOB 1 — Unit tests (runs on free GitHub-hosted runner, no GPU needed)
+  # ═══════════════════════════════════════════════════════════════════════════
+  unit-tests:
+    name: Unit Tests (CPU, no GPU)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install CPU-only PyTorch
+        run: |
+          pip install torch==2.1.0 \
+            --index-url https://download.pytorch.org/whl/cpu \
+            --quiet
+
+      - name: Install project dependencies
+        run: pip install -r requirements.txt --quiet
+
+      - name: Run pytest
+        run: |
+          pytest tests/ \
+            --tb=short \
+            --no-header \
+            -q \
+            --cov=src \
+            --cov-report=term-missing \
+            --cov-fail-under=70
+        env:
+          LOG_LEVEL: WARNING      # Suppress verbose logging during tests
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: htmlcov/
+          retention-days: 7
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # JOB 2 — Dependency vulnerability scan
+  # ═══════════════════════════════════════════════════════════════════════════
+  dependency-audit:
+    name: Dependency Audit (pip-audit)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    needs: unit-tests
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install pip-audit
+        run: pip install pip-audit --quiet
+
+      - name: Audit dependencies
+        # Continue on non-zero exit so we see the report even if issues found.
+        # Adjust `--fail-on` threshold to match your security policy.
+        run: |
+          pip-audit -r requirements.txt \
+            --format markdown \
+            --output audit-report.md \
+            || true
+
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit
+          path: audit-report.md
+          retention-days: 30
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # JOB 3 — AI Security Analysis (requires GPU self-hosted runner)
+  # ═══════════════════════════════════════════════════════════════════════════
+  security-scan:
+    name: AI Code Security Scan
+    # IMPORTANT: Replace with a self-hosted runner that has a CUDA GPU.
+    # For CPU-only testing, use ubuntu-22.04 with reduced token budget.
+    runs-on: self-hosted          # e.g. [self-hosted, linux, gpu]
+    timeout-minutes: 20
+    needs: unit-tests             # Only run if unit tests pass
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install CUDA-enabled PyTorch
+        run: |
+          pip install torch==2.1.0 \
+            --index-url https://download.pytorch.org/whl/cu118 \
+            --quiet
+
+      - name: Install project dependencies
+        run: pip install -r requirements.txt --quiet
+
+      # ── Download / cache the model ───────────────────────────────────────
+      - name: Cache model weights
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: hf-model-${{ secrets.CI_MODEL_CACHE_KEY || 'default' }}
+          restore-keys: hf-model-
+
+      # ── Compute the diff ─────────────────────────────────────────────────
+      - name: Compute code diff
+        id: diff
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff ${{ github.event.pull_request.base.sha }} \
+                     ${{ github.event.pull_request.head.sha }} \
+                     > /tmp/changes.diff
+          else
+            git diff HEAD~1 HEAD > /tmp/changes.diff
+          fi
+          LINES=$(wc -l < /tmp/changes.diff)
+          echo "diff_lines=${LINES}" >> "$GITHUB_OUTPUT"
+          echo "Diff: ${LINES} lines"
+
+      - name: Skip scan on empty diff
+        if: steps.diff.outputs.diff_lines == '0'
+        run: |
+          echo "No code changes detected — skipping security scan."
+          exit 0
+
+      # ── Run the AI security analysis ─────────────────────────────────────
+      - name: Run AI security analysis
+        id: analysis
+        env:
+          CI_MODEL_PATH: ${{ secrets.CI_MODEL_PATH }}
+          HUGGINGFACE_TOKEN: ${{ secrets.HUGGINGFACE_TOKEN }}
+          CI_KB_PATH: ${{ vars.CI_KB_PATH }}
+          CI_CONFIG_PATH: ${{ vars.CI_CONFIG_PATH }}
+          DIFF_FILE: /tmp/changes.diff
+          CI_ANALYSIS_TIMEOUT: "300"
+          CI_FAIL_ON_ERROR: ${{ github.event.inputs.fail_on_error || 'true' }}
+          CI_REPORT_FORMAT: text
+          CI_MAX_NEW_TOKENS: "512"
+          LOG_LEVEL: INFO
+        run: |
+          python -m src.integration.ci_hook \
+            2>&1 | tee /tmp/security-report.txt
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+
+      # ── Upload the report regardless of outcome ───────────────────────────
+      - name: Upload security report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-report-${{ github.run_number }}
+          path: /tmp/security-report.txt
+          retention-days: 90
+
+      # ── Post report as PR comment ─────────────────────────────────────────
+      - name: Post analysis summary to PR
+        if: github.event_name == 'pull_request' && always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const report = fs.readFileSync('/tmp/security-report.txt', 'utf8');
+            const summary = report.slice(0, 3000);   // GitHub comment limit
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `## 🔐 AI Security Scan Results\n\`\`\`\n${summary}\n\`\`\``
+            });

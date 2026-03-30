@@ -1,0 +1,99 @@
+# =============================================================================
+# CI/CD AI Security Scanner — Default Configuration
+# =============================================================================
+# These values serve as fallbacks when the corresponding environment variables
+# are not set.  Environment variables always take precedence.
+#
+# Override path: set CI_CONFIG_PATH=/path/to/custom.yaml in your .env file.
+# =============================================================================
+
+# ── Model loading ─────────────────────────────────────────────────────────────
+model:
+  # HuggingFace Hub ID or local path; overridden by CI_MODEL_PATH env var.
+  path: "mistralai/Mistral-7B-v0.1"
+  # Never execute remote Python code bundled with the model repository.
+  trust_remote_code: false
+  # Load in 4-bit NF4 quantization to fit a 7B model in ~6 GB VRAM.
+  load_in_4bit: true
+  # Double quantization: quantize the quantization constants themselves.
+  bnb_double_quant: true
+  # Low-CPU-memory model loading: shards weights to disk during init.
+  low_cpu_mem_usage: true
+
+# ── LoRA adapter settings ─────────────────────────────────────────────────────
+lora:
+  r: 16                    # Rank of the low-rank decomposition matrices.
+  lora_alpha: 32           # Scaling factor (effective scale = alpha / r = 2).
+  lora_dropout: 0.05       # Dropout applied to LoRA layers during training.
+  bias: "none"             # Do not add bias parameters to LoRA modules.
+  # Target all 7 projection families used in Llama / Mistral architectures.
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+# ── Training ──────────────────────────────────────────────────────────────────
+training:
+  num_train_epochs: 3
+  per_device_train_batch_size: 4
+  gradient_accumulation_steps: 4   # Effective batch = 4 * 4 = 16 samples.
+  learning_rate: 2.0e-4
+  warmup_ratio: 0.03
+  lr_scheduler_type: "cosine"
+  optim: "paged_adamw_8bit"        # 8-bit paged AdamW saves ~40 % GPU memory.
+  max_seq_length: 2048
+  fp16: false                       # Overridden at runtime by bf16 detection.
+  bf16: false                       # Set to true automatically on Ampere+ GPUs.
+  gradient_checkpointing: true      # Trade compute for memory.
+  logging_steps: 10
+  save_strategy: "epoch"
+  save_total_limit: 2
+
+# ── Inference ─────────────────────────────────────────────────────────────────
+inference:
+  max_new_tokens: 512               # Overridden by CI_MAX_NEW_TOKENS env var.
+  temperature: 0.1                  # Near-deterministic for security analysis.
+  top_p: 0.9
+  do_sample: true
+  repetition_penalty: 1.1
+  # Hard deadline in seconds; 0 = disabled.
+  timeout_seconds: 300              # Overridden by CI_ANALYSIS_TIMEOUT env var.
+
+# ── RAG retriever ─────────────────────────────────────────────────────────────
+rag:
+  # Path to the CWE knowledge base JSON; overridden by CI_KB_PATH env var.
+  kb_path: ""
+  top_k: 3                         # Number of CWE entries to retrieve per query.
+  # SentenceTransformer model used to encode queries and CWE descriptions.
+  embedding_model: "all-MiniLM-L6-v2"
+  # L2-normalise embeddings before dot-product search (cosine similarity).
+  normalise_embeddings: true
+
+# ── Data streaming ────────────────────────────────────────────────────────────
+data:
+  streaming: true                   # NEVER load full dataset into RAM.
+  num_workers: 0                    # >0 breaks HuggingFace IterableDataset.
+  pin_memory: false                 # No CUDA pinned memory for streamed data.
+  max_length: 2048                  # Maximum token length per training example.
+  prompt_key: "prompt"              # Column name for the prompt/instruction.
+  response_key: "response"          # Column name for the expected completion.
+
+# ── Reporting ─────────────────────────────────────────────────────────────────
+reporting:
+  format: "text"                    # "text" or "json"; overridden by CI_REPORT_FORMAT.
+  # Minimum risk score that triggers a blocking (exit 1) result.
+  blocking_risk_threshold: 5
+  # Severities that cause the CI gate to fail regardless of verdict.
+  blocking_severities:
+    - HIGH
+    - CRITICAL
+
+# ── Logging ───────────────────────────────────────────────────────────────────
+logging:
+  level: "INFO"                     # Overridden by LOG_LEVEL env var.
+  format: "%(asctime)s [%(levelname)s] %(name)s — %(message)s"
+  datefmt: "%Y-%m-%dT%H:%M:%S"

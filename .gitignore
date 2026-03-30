@@ -1,0 +1,120 @@
+# ─── Python ───────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.pyd
+*.pdb
+*.egg
+*.egg-info/
+dist/
+build/
+eggs/
+.eggs/
+wheels/
+*.whl
+MANIFEST
+pip-wheel-metadata/
+share/python-wheels/
+
+# ─── Virtual environments ─────────────────────────────────────────────────────
+.venv/
+venv/
+env/
+ENV/
+.env.bak
+.venv.bak
+
+# ─── Environment / secrets (NEVER commit these) ───────────────────────────────
+.env
+.env.*
+!.env.example        # Keep the template
+*.pem
+*.key
+*.p12
+*.pfx
+*_secret*
+*_token*
+credentials.json
+service_account.json
+
+# ─── ML model weights and artefacts ──────────────────────────────────────────
+models/
+checkpoints/
+*.bin
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.pkl
+*.onnx
+*.tflite
+*.h5
+adapter_model/
+adapter_config.json
+
+# ─── Knowledge base embeddings (large binary files) ──────────────────────────
+*.npy
+*.npz
+*.faiss
+*.index
+
+# ─── HuggingFace cache ────────────────────────────────────────────────────────
+.cache/
+~/.cache/huggingface/
+
+# ─── Testing and coverage ─────────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+coverage.html
+htmlcov/
+nosetests.xml
+test-results/
+*.coveragerc
+
+# ─── Linting / type-checking ──────────────────────────────────────────────────
+.mypy_cache/
+.ruff_cache/
+.pytype/
+pyrightconfig.json
+.pylintrc
+
+# ─── Jupyter notebooks ────────────────────────────────────────────────────────
+.ipynb_checkpoints/
+*.ipynb
+
+# ─── IDEs ─────────────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ─── Logs ─────────────────────────────────────────────────────────────────────
+*.log
+logs/
+*.out
+*.err
+
+# ─── Temporary and build artefacts ───────────────────────────────────────────
+/tmp/
+*.tmp
+*.bak
+*.orig
+*.rej
+dist-info/
+
+# ─── Data and diffs (may contain sensitive information) ──────────────────────
+data/raw/
+data/processed/
+*.diff
+/tmp/*.diff
+
+# ─── Audit reports ────────────────────────────────────────────────────────────
+audit-report.md
+pip-audit-report.*
+safety-report.*
